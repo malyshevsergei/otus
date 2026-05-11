@@ -13,7 +13,7 @@ cd "$TERRAFORM_DIR"
 VM_IPS=$(terraform output -json vm_ip_addresses | \
   python3 -c "import sys,json,re; d=json.load(sys.stdin); [print(re.search(r'ip=([^/]+)', v).group(1)) for v in d.values()]")
 
-VM_USER=$(terraform output -raw vm_user 2>/dev/null || echo "ubuntu")
+VM_USER=$(terraform output -raw vm_ssh_user 2>/dev/null || echo "ubuntu")
 
 echo ""
 echo "==> Checking SSH connectivity for each VM..."

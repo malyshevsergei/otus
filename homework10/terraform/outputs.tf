@@ -17,3 +17,8 @@ output "ssh_connection" {
     name => "ssh ${var.vm_user}@${var.vms[name].ip_address}"
   }
 }
+
+output "vm_ssh_user" {
+  description = "Default SSH user for all VMs"
+  value       = var.vm_user
+}

@@ -34,7 +34,7 @@ resource "proxmox_vm_qemu" "vm" {
 
   # Boot disk
   disk {
-    slot    = "scsi0"
+    slot    = 0
     size    = each.value.disk_size
     type    = "scsi"
     storage = var.storage_pool
@@ -43,9 +43,11 @@ resource "proxmox_vm_qemu" "vm" {
 
   # Cloud-init drive
   disk {
-    slot    = "ide2"
-    type    = "cloudinit"
+    slot    = 0
+    size    = "4M"
+    type    = "ide"
     storage = var.storage_pool
+    media   = "cdrom"
   }
 
   # Network interface
