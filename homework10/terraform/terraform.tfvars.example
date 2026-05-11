@@ -1,0 +1,42 @@
+# Copy this file to terraform.tfvars and fill in your values
+# terraform.tfvars is gitignored — never commit credentials
+
+proxmox_api_url          = "https://192.168.1.10:8006/api2/json"
+proxmox_api_token_id     = "terraform@pam!terraform-token"
+proxmox_api_token_secret = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+proxmox_tls_insecure     = true
+
+proxmox_node    = "pve"
+template_name   = "ubuntu-22.04-cloud"
+storage_pool    = "local-lvm"
+network_bridge  = "vmbr0"
+network_prefix  = 24
+gateway         = "192.168.1.1"
+nameserver      = "8.8.8.8"
+
+vm_user             = "ubuntu"
+ssh_public_key_path = "~/.ssh/id_rsa.pub"
+
+vms = {
+  "vm-web-01" = {
+    cores       = 2
+    memory      = 2048
+    disk_size   = "20G"
+    ip_address  = "192.168.1.101"
+    description = "Web server 01"
+  }
+  "vm-web-02" = {
+    cores       = 2
+    memory      = 2048
+    disk_size   = "20G"
+    ip_address  = "192.168.1.102"
+    description = "Web server 02"
+  }
+  "vm-db-01" = {
+    cores       = 4
+    memory      = 4096
+    disk_size   = "40G"
+    ip_address  = "192.168.1.111"
+    description = "Database server 01"
+  }
+}
