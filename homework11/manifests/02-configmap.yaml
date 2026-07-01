@@ -1,0 +1,10 @@
+# Несекретные параметры приложения и БД: имена базы/пользователя и хост MySQL.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: webportal-config
+  namespace: webportal
+data:
+  mysql-database: "wordpress"
+  mysql-user: "wordpress"
+  wordpress-db-host: "mysql:3306"
