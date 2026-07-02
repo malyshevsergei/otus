@@ -1,4 +1,4 @@
-# Homework 11: Kubernetes-кластер (kubeadm) + деплой веб-портала + бэкапы
+# Homework 12: Kubernetes-кластер (kubeadm) + деплой веб-портала + бэкапы
 
 Развёртывание кластера Kubernetes на виртуальных машинах через **kubeadm**,
 автоматический деплой веб-портала **WordPress + MySQL** с использованием
@@ -53,7 +53,7 @@ CNI — **Calico** (pod CIDR `10.244.0.0/16`), Ingress — **ingress-nginx** (ba
 ## Структура файлов
 
 ```
-homework11/
+homework12/
 ├── Makefile
 ├── README.md
 ├── scripts/
