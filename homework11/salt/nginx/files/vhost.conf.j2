@@ -1,0 +1,28 @@
+server {
+    listen 80;
+    server_name {{ pillar.get('nginx_server_name', '_') }};
+
+    root {{ pillar.get('nginx_root', '/var/www/html') }};
+    index index.html index.htm;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Health check endpoint for load balancers
+    location /health {
+        access_log off;
+        return 200 "ok\n";
+        add_header Content-Type text/plain;
+    }
+
+    # Proxy to upstream app if configured
+    {% if pillar.get('nginx_upstream') %}
+    location /app/ {
+        proxy_pass http://{{ pillar['nginx_upstream'] }}/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+    {% endif %}
+}
