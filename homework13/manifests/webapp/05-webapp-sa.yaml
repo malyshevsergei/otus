@@ -1,0 +1,7 @@
+---
+# ServiceAccount bound to the Vault role "webapp"
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: webapp
+  namespace: vault-demo

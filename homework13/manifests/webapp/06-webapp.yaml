@@ -1,0 +1,131 @@
+---
+# Vault Agent injects DB credentials into /vault/secrets/db-creds
+# The sidecar renews the lease before the 2-minute TTL expires.
+# Main container reads DB_USER / DB_PASS from the rendered file.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: webapp
+  namespace: vault-demo
+  labels:
+    app: webapp
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: webapp
+  template:
+    metadata:
+      labels:
+        app: webapp
+      annotations:
+        # Enable Vault Agent sidecar injection
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "webapp"
+
+        # Secret path: database/creds/<role>
+        vault.hashicorp.com/agent-inject-secret-db-creds: "database/creds/webapp"
+
+        # Render credentials as shell-sourceable env file
+        vault.hashicorp.com/agent-inject-template-db-creds: |
+          {{- with secret "database/creds/webapp" -}}
+          export DB_USER="{{ .Data.username }}"
+          export DB_PASS="{{ .Data.password }}"
+          export DB_HOST="mysql.vault-demo.svc.cluster.local"
+          export DB_NAME="webapp"
+          {{- end }}
+
+        # Renew lease when 10% of TTL remains (at ~108s for 2min TTL)
+        vault.hashicorp.com/agent-revoke-on-shutdown: "true"
+
+        # Log Vault Agent activity — visible with: kubectl logs <pod> -c vault-agent
+        vault.hashicorp.com/log-level: "info"
+    spec:
+      serviceAccountName: webapp
+      containers:
+        - name: webapp
+          image: python:3.12-slim
+          command:
+            - /bin/sh
+            - -c
+            - |
+              pip install flask mysql-connector-python -q
+              cat > /app.py << 'PYEOF'
+              import os, time, subprocess, flask, mysql.connector
+
+              app = flask.Flask(__name__)
+
+              def load_creds():
+                  """Source the Vault-rendered env file to pick up rotated creds."""
+                  result = subprocess.run(
+                      ["bash", "-c", "source /vault/secrets/db-creds && env"],
+                      capture_output=True, text=True
+                  )
+                  env = {}
+                  for line in result.stdout.splitlines():
+                      if "=" in line:
+                          k, _, v = line.partition("=")
+                          env[k] = v
+                  return env
+
+              @app.route("/")
+              def index():
+                  env = load_creds()
+                  try:
+                      conn = mysql.connector.connect(
+                          host=env.get("DB_HOST", "mysql"),
+                          user=env.get("DB_USER"),
+                          password=env.get("DB_PASS"),
+                          database=env.get("DB_NAME", "webapp"),
+                          connect_timeout=3
+                      )
+                      conn.close()
+                      db_ok = "OK"
+                  except Exception as e:
+                      db_ok = f"ERROR: {e}"
+
+                  return (
+                      f"<h2>Vault Dynamic Credentials Demo</h2>"
+                      f"<p>DB user: <b>{env.get('DB_USER', 'n/a')}</b></p>"
+                      f"<p>DB connection: <b>{db_ok}</b></p>"
+                      f"<p>Timestamp: {time.strftime('%H:%M:%S')}</p>"
+                      f"<p><small>Credentials rotate every 2 minutes.</small></p>"
+                  )
+
+              @app.route("/health")
+              def health():
+                  return "ok"
+
+              if __name__ == "__main__":
+                  app.run(host="0.0.0.0", port=5000)
+              PYEOF
+              python /app.py
+          ports:
+            - containerPort: 5000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+            initialDelaySeconds: 15
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: webapp
+  namespace: vault-demo
+spec:
+  selector:
+    app: webapp
+  type: NodePort
+  ports:
+    - port: 80
+      targetPort: 5000
+      nodePort: 30500

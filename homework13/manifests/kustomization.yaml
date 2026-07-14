@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - 00-namespace.yaml
+  - vault/01-vault-rbac.yaml
+  - vault/02-vault.yaml
+  - vault/03-vault-agent-injector.yaml
+  - mysql/04-mysql.yaml
+  - webapp/05-webapp-sa.yaml
+  - webapp/06-webapp.yaml
