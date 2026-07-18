@@ -1,0 +1,125 @@
+---
+# Scenario 3.4 / 3.5: Expand cluster by +2 OSDs, then shrink by -1 OSD.
+# After adding/removing OSDs the PG count must be recalculated.
+#
+# Usage:
+#   ansible-playbook -i inventory/hosts.yml playbooks/scenarios/expand-cluster.yml \
+#     -e "action=expand new_devices='[\"/dev/sde\",\"/dev/sde\"]' target_hosts='[\"ceph-1\",\"ceph-2\"]'"
+#
+#   ansible-playbook -i inventory/hosts.yml playbooks/scenarios/expand-cluster.yml \
+#     -e "action=shrink osd_id=8"
+
+- name: Expand / shrink Ceph cluster
+  hosts: ceph-1
+  become: true
+  gather_facts: false
+  vars:
+    action: expand
+    new_devices: []
+    target_hosts: []
+    osd_id: ~
+
+    # PG recalculation vars (override for your cluster)
+    total_osds_after: 11    # 9 existing + 2 new
+    replica_size: 3
+    target_pg_per_osd: 100
+
+  tasks:
+    # ── EXPAND ────────────────────────────────────────────────────────────────
+    - name: Add new OSDs via ceph-volume
+      delegate_to: "{{ item.0 }}"
+      command: ceph-volume lvm create --bluestore --data {{ item.1 }}
+      with_together:
+        - "{{ target_hosts }}"
+        - "{{ new_devices }}"
+      when: action == 'expand'
+
+    - name: Wait for new OSDs to become up+in
+      command: ceph osd stat
+      register: osd_stat
+      retries: 30
+      delay: 10
+      until: osd_stat.rc == 0
+      when: action == 'expand'
+      changed_when: false
+
+    # ── PG recalculation (expand) ──────────────────────────────────────────
+    - name: Calculate new PG count after expansion
+      set_fact:
+        # (Total_OSDs × 100) / replica_size → nearest power of 2
+        new_pg_raw: "{{ (total_osds_after * target_pg_per_osd / replica_size) | int }}"
+      when: action == 'expand'
+
+    - name: Show PG calculation
+      debug:
+        msg: |
+          OSDs: {{ total_osds_after }}  replica: {{ replica_size }}
+          Raw PG budget: {{ new_pg_raw }}
+          → Round to power of 2: use 512 if raw > 256 else 256
+          rbd-pool  → 50% = {{ (new_pg_raw | int * 0.5) | int }} → round to power of 2
+          cephfs-data → 30% = {{ (new_pg_raw | int * 0.3) | int }} → round to power of 2
+      when: action == 'expand'
+
+    - name: Increase PG count for rbd-pool
+      command: ceph osd pool set rbd-pool pg_num 256
+      when: action == 'expand'
+
+    - name: Increase PGP count for rbd-pool
+      command: ceph osd pool set rbd-pool pgp_num 256
+      when: action == 'expand'
+
+    - name: Increase PG count for cephfs-data
+      command: ceph osd pool set cephfs-data pg_num 128
+      when: action == 'expand'
+
+    - name: Increase PGP count for cephfs-data
+      command: ceph osd pool set cephfs-data pgp_num 128
+      when: action == 'expand'
+
+    # ── SHRINK ────────────────────────────────────────────────────────────────
+    - name: Mark OSD out before removal
+      command: ceph osd out osd.{{ osd_id }}
+      when: action == 'shrink'
+
+    - name: Wait for rebalance to complete
+      command: ceph health
+      register: shrink_health
+      until: shrink_health.stdout == 'HEALTH_OK'
+      retries: 40
+      delay: 15
+      when: action == 'shrink'
+      changed_when: false
+
+    - name: Stop OSD service
+      delegate_to: "{{ groups['osds'] | first }}"
+      systemd:
+        name: "ceph-osd@{{ osd_id }}"
+        state: stopped
+        enabled: false
+      when: action == 'shrink'
+
+    - name: Remove OSD from cluster
+      command: "{{ item }}"
+      loop:
+        - ceph osd crush remove osd.{{ osd_id }}
+        - ceph auth del osd.{{ osd_id }}
+        - ceph osd rm osd.{{ osd_id }}
+      when: action == 'shrink'
+
+    # ── PG recalculation (shrink) ──────────────────────────────────────────
+    - name: Reduce PG count for rbd-pool after shrink
+      command: ceph osd pool set rbd-pool pg_num 128
+      when: action == 'shrink'
+
+    - name: Reduce PGP count for rbd-pool
+      command: ceph osd pool set rbd-pool pgp_num 128
+      when: action == 'shrink'
+
+    # ── Final status ───────────────────────────────────────────────────────
+    - name: Final cluster health
+      command: ceph status
+      register: final
+      changed_when: false
+
+    - debug:
+        msg: "{{ final.stdout }}"

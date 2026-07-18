@@ -1,0 +1,41 @@
+---
+# ── ceph-ansible global settings ─────────────────────────────────────────────
+
+ceph_origin: repository
+ceph_repository: community
+ceph_stable_release: reef        # Ceph 18.x (Reef) — current stable
+
+# Network config
+monitor_interface: eth0
+public_network: "192.168.1.0/24"
+cluster_network: "192.168.1.0/24"   # separate network recommended in production
+
+# Auth
+cephx: true
+
+# ── Pool and PG settings (see README.md for calculation) ─────────────────────
+
+# Replication factor ≥ 2 (homework requirement)
+osd_pool_default_size: 3          # full replication across all 3 nodes
+osd_pool_default_min_size: 2      # allow I/O with 2 of 3 replicas
+
+# Total OSDs: 3 nodes × 3 disks = 9
+# Total PGs formula: (Total_OSDs × Target_PG_per_OSD) / replica_size
+#   = (9 × 100) / 3 = 300 → nearest power of 2 → 256
+# Per pool:
+#   rbd-pool  (60% workload share) → 128 PGs
+#   cephfs-data (30% share)        → 64 PGs
+#   cephfs-meta (metadata, small)  → 32 PGs
+osd_pool_default_pg_num: 128
+osd_pool_default_pgp_num: 128
+
+# Dashboard
+dashboard_enabled: true
+dashboard_protocol: http
+
+# Alertmanager / monitoring (optional)
+radosgw_interface: eth0
+
+# ── OSD disk layout ───────────────────────────────────────────────────────────
+# Disks /dev/sdb, /dev/sdc, /dev/sdd on every OSD node
+# Configured in group_vars/osds.yml

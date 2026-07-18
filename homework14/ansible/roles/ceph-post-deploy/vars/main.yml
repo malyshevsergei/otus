@@ -1,0 +1,56 @@
+---
+# ── Pool definitions ──────────────────────────────────────────────────────────
+#
+# Cluster: 3 nodes × 3 OSD disks × 50 GB = 9 OSDs, 150 GB raw
+# Replica size: 3  →  usable = 150 / 3 = 50 GB
+# (for replica=2: usable = 75 GB)
+#
+# PG calculation:
+#   Target = (Total_OSDs × PGs_per_OSD) / replica_size
+#          = (9 × 100) / 3 = 300  → round to power of 2 → 256 total "budget"
+#
+# Pool allocations (must sum ≤ 256):
+#   rbd-pool       60 % workload → 128 PGs  (50-100% of total volume per task)
+#   cephfs-data    30 % workload →  64 PGs  (30% of total volume per task)
+#   cephfs-meta    metadata only →  32 PGs  (always small, 8–32 recommended)
+#
+# Note: when OSDs are added (scenarios 3.4 / 3.5), PGs must be recalculated
+# and pg_num increased via `ceph osd pool set <pool> pg_num <new>`.
+
+ceph_pools:
+  - name: rbd-pool
+    pg_num: 128
+    pgp_num: 128
+    size: 3
+    application: rbd
+    quota_max_bytes: 0   # no hard quota; 60% of usable by PG weight
+
+  - name: cephfs-data
+    pg_num: 64
+    pgp_num: 64
+    size: 3
+    application: cephfs
+
+  - name: cephfs-meta
+    pg_num: 32
+    pgp_num: 32
+    size: 3
+    application: cephfs
+
+# ── RBD images ────────────────────────────────────────────────────────────────
+ceph_rbd_images:
+  - name: rbd-vol-1
+    pool: rbd-pool
+    size_gb: 10
+  - name: rbd-vol-2
+    pool: rbd-pool
+    size_gb: 10
+  - name: rbd-vol-3
+    pool: rbd-pool
+    size_gb: 10
+
+# ── CephFS ────────────────────────────────────────────────────────────────────
+cephfs_name: cephfs
+cephfs_data_pool: cephfs-data
+cephfs_meta_pool: cephfs-meta
+cephfs_mount_point: /mnt/cephfs

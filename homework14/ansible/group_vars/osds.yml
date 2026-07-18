@@ -1,0 +1,13 @@
+---
+# OSD device list — same layout on every OSD node
+# Each disk becomes one OSD (bluestore, no journal partition needed)
+devices:
+  - /dev/sdb
+  - /dev/sdc
+  - /dev/sdd
+
+osd_objectstore: bluestore
+
+# Bluestore automatically sizes the WAL and DB inside the OSD partition.
+# For separate WAL/DB devices (NVMe), use osd_scenario: lvm and configure
+# lvm_volumes instead of devices.

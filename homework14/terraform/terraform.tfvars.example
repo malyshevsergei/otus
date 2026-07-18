@@ -1,0 +1,29 @@
+proxmox_api_url          = "https://192.168.1.10:8006/api2/json"
+proxmox_api_token_id     = "terraform@pam!terraform-token"
+proxmox_api_token_secret = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+proxmox_tls_insecure     = true
+
+proxmox_node    = "pve"
+template_name   = "ubuntu-22.04-cloud"
+storage_pool    = "local-lvm"
+network_bridge  = "vmbr0"
+network_prefix  = 24
+gateway         = "192.168.1.1"
+nameserver      = "8.8.8.8"
+
+vm_user             = "ubuntu"
+ssh_public_key_path = "~/.ssh/id_rsa.pub"
+
+ceph_osd_disk_size      = "50G"
+ceph_osd_disks_per_node = 3
+
+ceph_nodes = {
+  "ceph-1" = { ip_address = "192.168.1.121", cores = 4, memory = 4096 }
+  "ceph-2" = { ip_address = "192.168.1.122", cores = 4, memory = 4096 }
+  "ceph-3" = { ip_address = "192.168.1.123", cores = 4, memory = 4096 }
+}
+
+clients = {
+  "client-1" = { ip_address = "192.168.1.131", cores = 2, memory = 2048 }
+  "client-2" = { ip_address = "192.168.1.132", cores = 2, memory = 2048 }
+}

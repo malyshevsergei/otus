@@ -1,0 +1,52 @@
+---
+# Deploy a Ceph cluster via ceph-ansible.
+# Run from the homework14/ansible/ directory:
+#   ansible-playbook -i inventory/hosts.yml playbooks/deploy-ceph.yml
+
+- name: Install ceph-ansible prerequisites
+  hosts: all
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Install Python and pip
+      apt:
+        name: [python3, python3-pip, python3-netaddr]
+        state: present
+        update_cache: true
+
+- name: Clone ceph-ansible on the control node
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Clone ceph-ansible
+      git:
+        repo: https://github.com/ceph/ceph-ansible.git
+        dest: /tmp/ceph-ansible
+        version: stable-7.0    # compatible with Reef (18.x)
+        force: false
+
+    - name: Install ceph-ansible Python deps
+      pip:
+        requirements: /tmp/ceph-ansible/requirements.txt
+        executable: pip3
+
+    - name: Link our group_vars into ceph-ansible
+      file:
+        src: "{{ playbook_dir }}/../group_vars/{{ item }}"
+        dest: "/tmp/ceph-ansible/group_vars/{{ item }}"
+        state: link
+        force: true
+      loop:
+        - all.yml
+        - osds.yml
+
+    - name: Copy inventory into ceph-ansible
+      copy:
+        src: "{{ playbook_dir }}/../inventory/hosts.yml"
+        dest: /tmp/ceph-ansible/hosts.yml
+
+- name: Run ceph-ansible site.yml
+  import_playbook: /tmp/ceph-ansible/site.yml
+  vars:
+    inventory_file: /tmp/ceph-ansible/hosts.yml

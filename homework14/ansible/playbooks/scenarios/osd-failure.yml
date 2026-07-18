@@ -1,0 +1,84 @@
+---
+# Scenario 3.2: OSD node failure — remove failed OSD, add a replacement.
+# Usage:
+#   # Simulate failure: mark OSD out
+#   ansible-playbook -i inventory/hosts.yml playbooks/scenarios/osd-failure.yml \
+#     -e "action=remove osd_id=6 failed_host=ceph-3"
+#
+#   # Add new OSD after disk replacement
+#   ansible-playbook -i inventory/hosts.yml playbooks/scenarios/osd-failure.yml \
+#     -e "action=add new_device=/dev/sdd new_host=ceph-3"
+
+- name: OSD failure scenario
+  hosts: ceph-1
+  become: true
+  gather_facts: false
+  vars:
+    action: remove
+    osd_id: 6
+    failed_host: ceph-3
+    new_device: /dev/sdd
+    new_host: ceph-3
+
+  tasks:
+    # ── REMOVE failed OSD ──────────────────────────────────────────────────
+    - name: Mark OSD out of cluster
+      command: ceph osd out osd.{{ osd_id }}
+      when: action == 'remove'
+
+    - name: Wait for data rebalancing to start
+      command: ceph status
+      register: ceph_st
+      until: "'active+clean' in ceph_st.stdout or 'recovering' in ceph_st.stdout"
+      retries: 20
+      delay: 15
+      when: action == 'remove'
+      changed_when: false
+
+    - name: Stop OSD service on failed host
+      delegate_to: "{{ failed_host }}"
+      systemd:
+        name: "ceph-osd@{{ osd_id }}"
+        state: stopped
+        enabled: false
+      when: action == 'remove'
+
+    - name: Remove OSD from crush map
+      command: "{{ item }}"
+      loop:
+        - ceph osd crush remove osd.{{ osd_id }}
+        - ceph auth del osd.{{ osd_id }}
+        - ceph osd rm osd.{{ osd_id }}
+      when: action == 'remove'
+
+    - name: Wait for cluster to recover (HEALTH_OK)
+      command: ceph health
+      register: health
+      until: health.stdout == 'HEALTH_OK'
+      retries: 40
+      delay: 15
+      when: action == 'remove'
+      changed_when: false
+
+    # ── ADD new OSD ────────────────────────────────────────────────────────
+    - name: Add new OSD with ceph-volume
+      delegate_to: "{{ new_host }}"
+      command: ceph-volume lvm create --bluestore --data {{ new_device }}
+      when: action == 'add'
+
+    - name: Wait for new OSD to join
+      command: ceph osd stat
+      register: osd_stat
+      until: "'up' in osd_stat.stdout"
+      retries: 20
+      delay: 10
+      when: action == 'add'
+      changed_when: false
+
+    - name: Show final cluster status
+      command: ceph status
+      register: final_status
+      changed_when: false
+
+    - debug:
+        msg: "{{ final_status.stdout }}"

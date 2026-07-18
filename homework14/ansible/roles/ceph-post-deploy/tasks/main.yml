@@ -1,0 +1,144 @@
+---
+# Run on the first mon node (ceph-1) to configure pools, RBD, CephFS, clients
+
+# ── Pools ─────────────────────────────────────────────────────────────────────
+
+- name: Create Ceph pools
+  command: >
+    ceph osd pool create {{ item.name }} {{ item.pg_num }} {{ item.pgp_num }}
+    replicated --size {{ item.size }}
+  loop: "{{ ceph_pools }}"
+  register: pool_create
+  changed_when: "'already exists' not in pool_create.stderr"
+  failed_when:
+    - pool_create.rc != 0
+    - "'already exists' not in pool_create.stderr"
+
+- name: Set pool application
+  command: ceph osd pool application enable {{ item.name }} {{ item.application }}
+  loop: "{{ ceph_pools }}"
+  when: item.application is defined
+  changed_when: true
+
+# ── RBD images ────────────────────────────────────────────────────────────────
+
+- name: Initialize rbd-pool for RBD
+  command: rbd pool init {{ item.name }}
+  loop: "{{ ceph_pools | selectattr('application', 'equalto', 'rbd') | list }}"
+  changed_when: true
+
+- name: Create RBD images
+  command: >
+    rbd create {{ item.pool }}/{{ item.name }}
+    --size {{ item.size_gb }}G
+    --image-feature layering
+  loop: "{{ ceph_rbd_images }}"
+  register: rbd_create
+  changed_when: "'already exists' not in rbd_create.stderr"
+  failed_when:
+    - rbd_create.rc != 0
+    - "'already exists' not in rbd_create.stderr"
+
+# ── CephFS ────────────────────────────────────────────────────────────────────
+
+- name: Create CephFS filesystem
+  command: >
+    ceph fs new {{ cephfs_name }}
+    {{ cephfs_meta_pool }} {{ cephfs_data_pool }}
+  register: cephfs_create
+  changed_when: "'already exists' not in cephfs_create.stderr"
+  failed_when:
+    - cephfs_create.rc != 0
+    - "'already exists' not in cephfs_create.stderr"
+
+# ── Client: install ceph-common ───────────────────────────────────────────────
+
+- name: Install ceph-common on clients
+  delegate_to: "{{ item }}"
+  apt:
+    name: ceph-common
+    state: present
+    update_cache: true
+  loop: "{{ groups['clients'] }}"
+  become: true
+
+# ── Fetch client keyring ──────────────────────────────────────────────────────
+
+- name: Get client.admin keyring
+  command: ceph auth get-key client.admin
+  register: admin_key
+  changed_when: false
+
+- name: Get ceph.conf content
+  slurp:
+    src: /etc/ceph/ceph.conf
+  register: ceph_conf
+
+# ── Push ceph config and keyring to clients ───────────────────────────────────
+
+- name: Deploy /etc/ceph/ceph.conf to clients
+  delegate_to: "{{ item }}"
+  copy:
+    content: "{{ ceph_conf.content | b64decode }}"
+    dest: /etc/ceph/ceph.conf
+    mode: "0644"
+  loop: "{{ groups['clients'] }}"
+  become: true
+
+- name: Deploy client.admin keyring to clients
+  delegate_to: "{{ item }}"
+  copy:
+    content: |
+      [client.admin]
+          key = {{ admin_key.stdout }}
+    dest: /etc/ceph/ceph.client.admin.keyring
+    mode: "0600"
+    owner: root
+  loop: "{{ groups['clients'] }}"
+  become: true
+
+# ── Map RBD volumes on clients ────────────────────────────────────────────────
+
+- name: Map RBD volumes via rbd-nbd on each client
+  delegate_to: "{{ client_host }}"
+  command: >
+    rbd map {{ item.pool }}/{{ item.name }} --id admin
+  register: rbd_map
+  changed_when: true
+  failed_when: false
+  loop: "{{ ceph_rbd_images }}"
+  loop_control:
+    loop_var: item
+  vars:
+    client_host: "{{ groups['clients'][0] }}"   # map all 3 on client-1
+
+- name: Create filesystems on mapped RBD devices
+  delegate_to: "{{ groups['clients'][0] }}"
+  shell: |
+    DEV=$(rbd showmapped | grep {{ item.name }} | awk '{print $5}')
+    [ -n "$DEV" ] && mkfs.ext4 -F "$DEV" || true
+  loop: "{{ ceph_rbd_images }}"
+  become: true
+  changed_when: true
+
+# ── Mount CephFS on all clients ───────────────────────────────────────────────
+
+- name: Create CephFS mount point on clients
+  delegate_to: "{{ item }}"
+  file:
+    path: "{{ cephfs_mount_point }}"
+    state: directory
+    mode: "0755"
+  loop: "{{ groups['clients'] }}"
+  become: true
+
+- name: Mount CephFS on clients
+  delegate_to: "{{ item }}"
+  mount:
+    path: "{{ cephfs_mount_point }}"
+    src: "{{ groups['mons'] | map('extract', hostvars, 'ansible_host') | join(',') }}:/"
+    fstype: ceph
+    opts: "name=admin,secret={{ admin_key.stdout }},_netdev"
+    state: mounted
+  loop: "{{ groups['clients'] }}"
+  become: true

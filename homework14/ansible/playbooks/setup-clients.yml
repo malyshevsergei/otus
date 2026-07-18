@@ -1,0 +1,48 @@
+---
+# Post-deploy: create pools, RBD images, CephFS and configure clients.
+# Run after deploy-ceph.yml completes.
+# Usage: ansible-playbook -i inventory/hosts.yml playbooks/setup-clients.yml
+
+- name: Configure Ceph pools, RBD and CephFS
+  hosts: ceph-1
+  become: true
+  gather_facts: true
+  roles:
+    - role: ../roles/ceph-post-deploy
+
+- name: Verify cluster health
+  hosts: ceph-1
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Cluster status
+      command: ceph status
+      register: ceph_status
+      changed_when: false
+
+    - name: Show pool list
+      command: ceph osd pool ls detail
+      register: pool_list
+      changed_when: false
+
+    - name: Show RBD images
+      command: rbd ls rbd-pool
+      register: rbd_list
+      changed_when: false
+
+    - name: Show CephFS info
+      command: ceph fs ls
+      register: cephfs_list
+      changed_when: false
+
+    - name: Print summary
+      debug:
+        msg: |
+          === Ceph status ===
+          {{ ceph_status.stdout }}
+          === Pools ===
+          {{ pool_list.stdout }}
+          === RBD images ===
+          {{ rbd_list.stdout }}
+          === CephFS ===
+          {{ cephfs_list.stdout }}
